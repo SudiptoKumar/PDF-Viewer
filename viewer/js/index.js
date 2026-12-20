@@ -302,7 +302,24 @@ function updateCurrentPage() {
     }
 }
 
+let lastScrollY = 0;
+let scrollDelta = 0;
 globalThis.addEventListener("scroll", function () {
+    const y = globalThis.scrollY;
+    scrollDelta += y - lastScrollY;
+    lastScrollY = y;
+    if (channel.setToolbarVisibleFromScroll) {
+        if (y < 40) {
+            channel.setToolbarVisibleFromScroll(true);
+            scrollDelta = 0;
+        } else if (scrollDelta > 50) {
+            channel.setToolbarVisibleFromScroll(false);
+            scrollDelta = 0;
+        } else if (scrollDelta < -30) {
+            channel.setToolbarVisibleFromScroll(true);
+            scrollDelta = 0;
+        }
+    }
     if (scrollQueued) {
         return;
     }

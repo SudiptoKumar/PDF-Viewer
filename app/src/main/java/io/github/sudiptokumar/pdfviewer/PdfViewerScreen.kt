@@ -23,6 +23,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -345,6 +347,13 @@ fun PdfViewerScreen(
             snackbarHostState.showSnackbar(copiedMessage)
         }
     }
+    LaunchedEffect(showSearch, selectionText, presentMode) {
+        viewModel.toolbarAutoHideEnabled =
+            !showSearch && selectionText.isEmpty() && !presentMode
+        if (showSearch || selectionText.isNotEmpty()) {
+            viewModel.setToolbarVisible(true)
+        }
+    }
     LaunchedEffect(presentMode) {
         val controller = WindowCompat.getInsetsController(activity.window, view)
         if (presentMode) {
@@ -563,7 +572,11 @@ fun PdfViewerScreen(
             }
         }
 
-        if (isToolbarVisible) {
+        AnimatedVisibility(
+            visible = isToolbarVisible,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+        ) {
             PdfTopAppBar(
                 title = displayName,
                 documentLoaded = documentLoaded,

@@ -38,6 +38,13 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
     }
 
     @JavascriptInterface
+    fun setToolbarVisibleFromScroll(visible: Boolean) {
+        if (viewModel.toolbarAutoHideEnabled) {
+            viewModel.setToolbarVisible(visible)
+        }
+    }
+
+    @JavascriptInterface
     fun setSelectionText(text: String) {
         viewModel.setSelectionText(text)
     }
