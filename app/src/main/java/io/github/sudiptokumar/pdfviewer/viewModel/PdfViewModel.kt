@@ -106,6 +106,12 @@ class PdfViewModel(
     val presentExitEvent: Flow<Unit> = _presentExitEvent.receiveAsFlow()
     fun requestPresentExit() { _presentExitEvent.trySend(Unit) }
 
+    private val _presentPageSize = MutableStateFlow<Pair<Float, Float>>(0f to 0f)
+    val presentPageSize: StateFlow<Pair<Float, Float>> = _presentPageSize.asStateFlow()
+    fun setPresentPageSize(width: Float, height: Float) {
+        _presentPageSize.value = width to height
+    }
+
     enum class PasswordStatus {
         MissingPassword,
         InvalidPassword,

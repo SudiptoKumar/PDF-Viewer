@@ -2,6 +2,7 @@ package io.github.sudiptokumar.pdfviewer
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.content.Context
 import android.content.Intent
 import android.icu.text.DecimalFormatSymbols
@@ -287,6 +288,7 @@ fun PdfViewerScreen(
     var presentMode by rememberSaveable { mutableStateOf(false) }
     var showPresentExit by remember { mutableStateOf(false) }
     val selectionText by viewModel.selectionText.collectAsStateWithLifecycle()
+    val presentPageSize by viewModel.presentPageSize.collectAsStateWithLifecycle()
     val clipboardManager = LocalClipboardManager.current
     val copiedMessage = stringResource(R.string.copied)
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -352,6 +354,16 @@ fun PdfViewerScreen(
             !showSearch && selectionText.isEmpty() && !presentMode
         if (showSearch || selectionText.isNotEmpty()) {
             viewModel.setToolbarVisible(true)
+        }
+    }
+    LaunchedEffect(presentMode, presentPageSize) {
+        activity.requestedOrientation = when {
+            !presentMode -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            presentPageSize.first > presentPageSize.second ->
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            presentPageSize.second > 0f ->
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
     LaunchedEffect(presentMode) {
@@ -684,6 +696,16 @@ fun PdfViewerScreen(
         }
 
         if (presentMode && showPresentExit) {
+            Column(
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.systemBars)
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PageIndicator(page = page, numPages = numPages)
+            }
             Button(
                 onClick = { exitPresent() },
                 modifier = Modifier
@@ -703,7 +725,7 @@ fun PdfViewerScreen(
         )
 
         AnimatedVisibility(
-            visible = showPageIndicator && hasPages,
+            visible = showPageIndicator && hasPages && (!presentMode || showPresentExit),
             enter = fadeIn(animationSpec = tween(durationMillis = 200)),
             exit = fadeOut(animationSpec = tween(durationMillis = 500)),
             modifier = Modifier

@@ -55,6 +55,11 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
     }
 
     @JavascriptInterface
+    fun setPresentPageSize(width: Float, height: Float) {
+        viewModel.setPresentPageSize(width, height)
+    }
+
+    @JavascriptInterface
     fun exitPresentMode() {
         viewModel.requestPresentExit()
     }

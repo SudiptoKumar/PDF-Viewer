@@ -255,6 +255,9 @@ globalThis.setViewMode = function (mode) {
     }
     applyViewMode();
     layoutPages();
+    if (viewMode === "present" && entry && channel.setPresentPageSize) {
+        channel.setPresentPageSize(entry.baseWidth, entry.baseHeight);
+    }
     if (entries.length > 0) {
         globalThis.scrollToPage(currentPage);
     }
@@ -337,6 +340,9 @@ globalThis.scrollToPage = function (pageNumber) {
         return;
     }
     currentPage = pageNumber;
+    if (viewMode === "present" && channel.setPresentPageSize) {
+        channel.setPresentPageSize(entry.baseWidth, entry.baseHeight);
+    }
     if (viewMode === "present") {
         const fit = fitPageZoom(entry);
         if (Math.abs(fit - zoomRatio) > 0.001) {
