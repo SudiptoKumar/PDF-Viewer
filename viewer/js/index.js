@@ -273,9 +273,11 @@ function queueVisiblePages() {
         return;
     }
     if (viewMode !== "continuous") {
-        const entry = entries[currentPage - 1];
-        if (entry) {
-            renderEntry(entry);
+        for (const n of [currentPage, currentPage + 1, currentPage - 1]) {
+            const entry = entries[n - 1];
+            if (entry) {
+                renderEntry(entry);
+            }
         }
         return;
     }
@@ -692,11 +694,111 @@ globalThis.copyAllText = function () {
 let touchStartX = 0;
 let touchStartY = 0;
 let touchStartTime = 0;
+let swipeDragging = false;
+let swipeAnimating = false;
 globalThis.addEventListener("touchstart", function (event) {
     if (event.touches.length === 1) {
         touchStartX = event.touches[0].clientX;
         touchStartY = event.touches[0].clientY;
         touchStartTime = Date.now();
+        swipeDragging = false;
+    }
+}, { passive: true });
+globalThis.addEventListener("touchmove", function (event) {
+    if (viewMode === "continuous" || !pdfDoc || swipeAnimating ||
+        event.touches.length !== 1) {
+        return;
+    }
+    const dx = event.touches[0].clientX - touchStartX;
+    const dy = event.touches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+        // Follow the finger instead of letting the WebView pan/scratch.
+        event.preventDefault();
+        swipeDragging = true;
+        const entry = entries[currentPage - 1];
+        if (entry) {
+            entry.textDiv.style.visibility = "hidden";
+            entry.div.style.willChange = "transform, opacity";
+            entry.div.style.transition = "none";
+            entry.div.style.transform = "translateX(" + (dx * 0.85) + "px)";
+            entry.div.style.opacity =
+                String(Math.max(0.35, 1 - Math.abs(dx) / globalThis.innerWidth));
+        }
+    }
+}, { passive: false });
+globalThis.addEventListener("touchend", function (event) {
+    if (viewMode === "continuous" || !pdfDoc || event.changedTouches.length !== 1) {
+        return;
+    }
+    const dx = event.changedTouches[0].clientX - touchStartX;
+    const dy = event.changedTouches[0].clientY - touchStartY;
+    const entry = entries[currentPage - 1];
+    if (viewMode === "present" && Math.abs(dx) < 20 && Math.abs(dy) < 20) {
+        const now = Date.now();
+        if (now - lastTapTime < 350) {
+            lastTapTime = 0;
+            channel.exitPresentMode();
+            return;
+        }
+        lastTapTime = now;
+    }
+    const target = dx < 0 ? currentPage + 1 : currentPage - 1;
+    const validSwipe = Math.abs(dx) > 60 && Math.abs(dy) < 80 &&
+        Date.now() - touchStartTime < 800 &&
+        target >= 1 && target <= pdfDoc.numPages;
+    if (!validSwipe) {
+        if (swipeDragging && entry) {
+            entry.textDiv.style.visibility = "";
+            entry.div.style.transition = "transform 180ms ease-out, opacity 180ms ease-out";
+            entry.div.style.transform = "translateX(0px)";
+            entry.div.style.opacity = "1";
+        }
+        swipeDragging = false;
+        return;
+    }
+    swipeDragging = false;
+    swipeAnimating = true;
+    const direction = dx < 0 ? -1 : 1;
+    const finish = function () {
+        globalThis.scrollToPage(target);
+        channel.setCurrentPage(target);
+        const next = entries[target - 1];
+        if (next) {
+            next.textDiv.style.visibility = "hidden";
+            next.div.style.willChange = "transform, opacity";
+            next.div.style.transition = "none";
+            next.div.style.transform = "translateX(" + (-direction * 70) + "px)";
+            next.div.style.opacity = "0.3";
+            requestAnimationFrame(function () {
+                next.div.style.transition =
+                    "transform 220ms ease-out, opacity 220ms ease-out";
+                next.div.style.transform = "translateX(0px)";
+                next.div.style.opacity = "1";
+                setTimeout(function () {
+                    swipeAnimating = false;
+                    next.textDiv.style.visibility = "";
+                    next.div.style.willChange = "";
+                }, 230);
+            });
+        } else {
+            swipeAnimating = false;
+        }
+        if (entry) {
+            entry.div.style.transition = "none";
+            entry.div.style.transform = "";
+            entry.div.style.opacity = "";
+            entry.div.style.willChange = "";
+            entry.textDiv.style.visibility = "";
+        }
+    };
+    if (entry) {
+        entry.div.style.transition = "transform 160ms ease-in, opacity 160ms ease-in";
+        entry.div.style.transform =
+            "translateX(" + (direction * globalThis.innerWidth * 0.55) + "px)";
+        entry.div.style.opacity = "0.15";
+        setTimeout(finish, 165);
+    } else {
+        finish();
     }
 }, { passive: true });
 globalThis.addEventListener("touchend", function (event) {

@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/SudiptoKumar/PDF-Viewer/actions/workflows/build.yml"><img src="https://github.com/SudiptoKumar/PDF-Viewer/actions/workflows/build.yml/badge.svg" alt="Build" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
-  <img src="https://img.shields.io/badge/version-1.0.5-E30613" alt="Version 1.0.5" />
+  <img src="https://img.shields.io/badge/version-1.0.6-E30613" alt="Version 1.0.6" />
   <img src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin and Compose" />
   <img src="https://img.shields.io/badge/pdf.js-Mozilla-FF7139?logo=mozilla&logoColor=white" alt="Mozilla pdf.js" />
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" />
