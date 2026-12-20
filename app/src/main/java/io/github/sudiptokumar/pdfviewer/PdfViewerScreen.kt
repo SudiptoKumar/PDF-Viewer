@@ -48,7 +48,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Info
@@ -924,7 +924,7 @@ private fun PdfTopAppBar(
             } else if (documentLoaded && hasPages) {
                 IconButton(onClick = { onSearchToggle(true) }, enabled = enabled) {
                     Icon(
-                        Icons.Default.Search,
+                        Icons.Default.FindInPage,
                         contentDescription = stringResource(R.string.action_search)
                     )
                 }
