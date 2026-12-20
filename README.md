@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/SudiptoKumar/PDF-Viewer/actions/workflows/build.yml"><img src="https://github.com/SudiptoKumar/PDF-Viewer/actions/workflows/build.yml/badge.svg" alt="Build" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
-  <img src="https://img.shields.io/badge/version-1.0.1-E30613" alt="Version 1.0.1" />
+  <img src="https://img.shields.io/badge/version-1.0.2-E30613" alt="Version 1.0.2" />
   <img src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin and Compose" />
   <img src="https://img.shields.io/badge/pdf.js-Mozilla-FF7139?logo=mozilla&logoColor=white" alt="Mozilla pdf.js" />
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" />
@@ -40,6 +40,8 @@ Most PDF apps want an account, a home screen, a library, and your files in their
 - **No permissions** — the app requests zero Android permissions
 - **No network** — documents are rendered fully offline in a sandboxed viewer
 - **Pinch zoom** — smooth pinch-to-zoom plus preset zoom levels from 25% to 1000%
+- **Present mode** — full-screen, full page with nothing cut, swipe to change page, double-tap or Back → Exit
+- **Select text** — Copy and Copy all from the top bar
 - **Search** — find text in the document from the toolbar search icon, with highlighted results and next / previous jumping
 - **Clean toolbar** — only Search and the menu; open, page navigation, outline, share, and properties live in the menu
 - **Document outline** — table of contents with nested chapters

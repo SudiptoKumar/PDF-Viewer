@@ -44,7 +44,17 @@ function fitWidthZoom(baseWidth) {
 }
 
 function layoutPages() {
-    pagesEl.style.paddingTop = (insetCss(channel.getInsetTop()) + PAGE_GAP) + "px";
+    let topPad = insetCss(channel.getInsetTop()) + PAGE_GAP;
+    if (viewMode !== "continuous") {
+        const entry = entries[currentPage - 1];
+        if (entry) {
+            const pageHeight = entry.baseHeight * zoomRatio;
+            const available = globalThis.innerHeight - insetCss(channel.getInsetTop());
+            topPad = Math.max(topPad, insetCss(channel.getInsetTop()) +
+                Math.max(0, (available - pageHeight) / 2));
+        }
+    }
+    pagesEl.style.paddingTop = topPad + "px";
     pagesEl.style.paddingBottom = (insetCss(channel.getInsetBottom()) + PAGE_GAP) + "px";
     pagesEl.style.paddingLeft = insetCss(channel.getInsetLeft()) + "px";
     pagesEl.style.paddingRight = insetCss(channel.getInsetRight()) + "px";
@@ -208,15 +218,43 @@ function renderEntry(entry) {
 }
 
 function applyViewMode() {
+    document.body.classList.toggle("present", viewMode === "present");
     for (const entry of entries) {
         entry.div.style.display =
-            viewMode === "single" && entry.pageNumber !== currentPage ? "none" : "";
+            viewMode !== "continuous" && entry.pageNumber !== currentPage ? "none" : "";
     }
 }
 
+function fitPageZoom(entry) {
+    const widthRatio = document.body.clientWidth / entry.baseWidth;
+    const heightRatio = globalThis.innerHeight / entry.baseHeight;
+    return Math.max(Math.min(widthRatio, heightRatio, channel.getMaxZoomRatio()),
+        channel.getMinZoomRatio());
+}
+
 globalThis.setViewMode = function (mode) {
-    viewMode = mode === "single" ? "single" : "continuous";
+    const wasPresent = viewMode === "present";
+    viewMode = mode === "single" || mode === "present" ? mode : "continuous";
+    const entry = entries[currentPage - 1];
+    if (entry && viewMode === "present") {
+        zoomRatio = fitPageZoom(entry);
+        channel.setZoomRatio(zoomRatio);
+        generation++;
+        entry.renderedZoom = 0;
+        entry.textDiv.replaceChildren();
+    } else if (entry && wasPresent) {
+        zoomRatio = fitWidthZoom(entry.baseWidth);
+        channel.setZoomRatio(zoomRatio);
+        generation++;
+        for (const e of entries) {
+            if (e.renderedZoom !== zoomRatio) {
+                e.renderedZoom = 0;
+                e.textDiv.replaceChildren();
+            }
+        }
+    }
     applyViewMode();
+    layoutPages();
     if (entries.length > 0) {
         globalThis.scrollToPage(currentPage);
     }
@@ -227,7 +265,7 @@ function queueVisiblePages() {
     if (!pdfDoc) {
         return;
     }
-    if (viewMode === "single") {
+    if (viewMode !== "continuous") {
         const entry = entries[currentPage - 1];
         if (entry) {
             renderEntry(entry);
@@ -246,7 +284,7 @@ function queueVisiblePages() {
 }
 
 function updateCurrentPage() {
-    if (entries.length === 0 || viewMode === "single") {
+    if (entries.length === 0 || viewMode !== "continuous") {
         return;
     }
     const probe = globalThis.scrollY + globalThis.innerHeight * 0.4;
@@ -282,7 +320,20 @@ globalThis.scrollToPage = function (pageNumber) {
         return;
     }
     currentPage = pageNumber;
+    if (viewMode === "present") {
+        const fit = fitPageZoom(entry);
+        if (Math.abs(fit - zoomRatio) > 0.001) {
+            zoomRatio = fit;
+            channel.setZoomRatio(zoomRatio);
+            generation++;
+            entry.renderedZoom = 0;
+            entry.textDiv.replaceChildren();
+        }
+    }
     applyViewMode();
+    if (viewMode !== "continuous") {
+        layoutPages();
+    }
     const top = entry.div.offsetTop - insetCss(channel.getInsetTop()) - PAGE_GAP;
     globalThis.scrollTo(0, Math.max(0, top));
     queueVisiblePages();
@@ -449,14 +500,36 @@ function highlightEntry(entry) {
     const current = searchMatches[searchIndex];
     let seenOnPage = 0;
     for (const span of entry.textDiv.querySelectorAll("span")) {
-        span.classList.remove("search-highlight", "search-current");
-        if (query && span.textContent.toLowerCase().includes(query)) {
-            span.classList.add("search-highlight");
-            if (current && current.page === entry.pageNumber &&
-                    seenOnPage === current.ordinalOnPage) {
-                span.classList.add("search-current");
+        if (span.dataset.orig === undefined) {
+            span.dataset.orig = span.textContent;
+        }
+        const original = span.dataset.orig;
+        if (!query || !original.toLowerCase().includes(query)) {
+            if (span.textContent !== original || span.querySelector("mark")) {
+                span.textContent = original;
             }
+            continue;
+        }
+        const lower = original.toLowerCase();
+        span.replaceChildren();
+        let position = 0;
+        let found = lower.indexOf(query, position);
+        while (found !== -1) {
+            if (found > position) {
+                span.append(document.createTextNode(original.slice(position, found)));
+            }
+            const mark = document.createElement("mark");
+            mark.className = current && current.page === entry.pageNumber &&
+                seenOnPage === current.ordinalOnPage
+                ? "search-current" : "search-highlight";
+            mark.textContent = original.slice(found, found + query.length);
+            span.append(mark);
             seenOnPage++;
+            position = found + query.length;
+            found = lower.indexOf(query, position);
+        }
+        if (position < original.length) {
+            span.append(document.createTextNode(original.slice(position)));
         }
     }
 }
@@ -486,7 +559,7 @@ function scrollToSearchMatch() {
         return;
     }
     highlightEntry(entry);
-    const current = entry.textDiv.querySelector(".search-current");
+    const current = entry.textDiv.querySelector("mark.search-current");
     const offset = current ? current.offsetTop : 0;
     const top = entry.div.offsetTop + offset - insetCss(channel.getInsetTop()) - 72;
     globalThis.scrollTo(0, Math.max(0, top));
@@ -571,6 +644,24 @@ globalThis.clearSearch = function () {
     highlightAll();
 };
 
+let lastTapTime = 0;
+document.addEventListener?.("selectionchange", function () {
+    const text = globalThis.getSelection().toString();
+    if (channel.setSelectionText) {
+        channel.setSelectionText(text);
+    }
+});
+globalThis.clearSelection = function () {
+    globalThis.getSelection().removeAllRanges();
+};
+globalThis.copyAllText = function () {
+    if (!pdfDoc) {
+        return;
+    }
+    extractPageTexts().then(function (texts) {
+        channel.copyText(texts.join("\n\n"));
+    });
+};
 let touchStartX = 0;
 let touchStartY = 0;
 let touchStartTime = 0;
@@ -582,11 +673,20 @@ globalThis.addEventListener("touchstart", function (event) {
     }
 }, { passive: true });
 globalThis.addEventListener("touchend", function (event) {
-    if (viewMode !== "single" || !pdfDoc || event.changedTouches.length !== 1) {
+    if (viewMode === "continuous" || !pdfDoc || event.changedTouches.length !== 1) {
         return;
     }
     const dx = event.changedTouches[0].clientX - touchStartX;
     const dy = event.changedTouches[0].clientY - touchStartY;
+    if (viewMode === "present" && Math.abs(dx) < 20 && Math.abs(dy) < 20) {
+        const now = Date.now();
+        if (now - lastTapTime < 350) {
+            lastTapTime = 0;
+            channel.exitPresentMode();
+            return;
+        }
+        lastTapTime = now;
+    }
     if (Math.abs(dx) > 70 && Math.abs(dy) < 60 && Date.now() - touchStartTime < 600) {
         const target = dx < 0 ? currentPage + 1 : currentPage - 1;
         if (target >= 1 && target <= pdfDoc.numPages) {

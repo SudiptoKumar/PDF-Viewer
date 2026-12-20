@@ -38,6 +38,21 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
     }
 
     @JavascriptInterface
+    fun setSelectionText(text: String) {
+        viewModel.setSelectionText(text)
+    }
+
+    @JavascriptInterface
+    fun copyText(text: String) {
+        viewModel.requestCopyText(text)
+    }
+
+    @JavascriptInterface
+    fun exitPresentMode() {
+        viewModel.requestPresentExit()
+    }
+
+    @JavascriptInterface
     fun getZoomRatio(): Float = viewModel.zoomRatio.value
 
     @JavascriptInterface

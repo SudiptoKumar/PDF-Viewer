@@ -50,6 +50,23 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FindInPage
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Info
@@ -268,6 +285,11 @@ fun PdfViewerScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var singlePageMode by rememberSaveable { mutableStateOf(false) }
+    var presentMode by rememberSaveable { mutableStateOf(false) }
+    var showPresentExit by remember { mutableStateOf(false) }
+    val selectionText by viewModel.selectionText.collectAsStateWithLifecycle()
+    val clipboardManager = LocalClipboardManager.current
+    val copiedMessage = stringResource(R.string.copied)
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     var webViewRelease by remember { mutableIntStateOf(getWebViewRelease()) }
@@ -305,8 +327,39 @@ fun PdfViewerScreen(
 
     val channel = remember { PdfJsChannel(viewModel) }
 
+    fun exitPresent() {
+        presentMode = false
+        showPresentExit = false
+        viewModel.setToolbarVisible(true)
+        val mode = if (singlePageMode) "single" else "continuous"
+        webView?.evaluateJavascript("setViewMode('$mode')", null)
+    }
+    BackHandler(enabled = presentMode) {
+        showPresentExit = true
+    }
+    LaunchedEffect(Unit) {
+        viewModel.presentExitEvent.collect {
+            if (presentMode) exitPresent()
+        }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.copyTextEvent.collect { text ->
+            clipboardManager.setText(AnnotatedString(text))
+            snackbarHostState.showSnackbar(copiedMessage)
+        }
+    }
+    LaunchedEffect(presentMode) {
+        val controller = WindowCompat.getInsetsController(activity.window, view)
+        if (presentMode) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
     LaunchedEffect(documentLoaded, singlePageMode) {
-        if (documentLoaded) {
+        if (documentLoaded && !presentMode) {
             val mode = if (singlePageMode) "single" else "continuous"
             webView?.evaluateJavascript("setViewMode('$mode')", null)
         }
@@ -547,6 +600,25 @@ fun PdfViewerScreen(
                     webView?.evaluateJavascript("searchNext()", null)
                 },
                 singlePageMode = singlePageMode,
+                selectionText = selectionText,
+                onClearSelection = {
+                    webView?.evaluateJavascript("clearSelection()", null)
+                    viewModel.setSelectionText("")
+                },
+                onCopySelection = {
+                    clipboardManager.setText(AnnotatedString(selectionText))
+                    webView?.evaluateJavascript("clearSelection()", null)
+                    viewModel.setSelectionText("")
+                },
+                onCopyAll = {
+                    webView?.evaluateJavascript("copyAllText()", null)
+                },
+                onPresent = {
+                    presentMode = true
+                    showPresentExit = false
+                    viewModel.setToolbarVisible(false)
+                    webView?.evaluateJavascript("setViewMode('present')", null)
+                },
                 onViewModeChange = { single ->
                     singlePageMode = single
                     val mode = if (single) "single" else "continuous"
@@ -599,6 +671,18 @@ fun PdfViewerScreen(
                         toolbarHeightPx = coordinates.size.height.toFloat()
                     }
             )
+        }
+
+        if (presentMode && showPresentExit) {
+            Button(
+                onClick = { exitPresent() },
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.systemBars)
+                    .padding(16.dp)
+            ) {
+                Text(stringResource(R.string.exit_present))
+            }
         }
 
         SnackbarHost(
@@ -867,6 +951,11 @@ private fun PdfTopAppBar(
     onSearchNext: () -> Unit,
     singlePageMode: Boolean,
     onViewModeChange: (Boolean) -> Unit,
+    selectionText: String,
+    onClearSelection: () -> Unit,
+    onCopySelection: () -> Unit,
+    onCopyAll: () -> Unit,
+    onPresent: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onOpen: () -> Unit,
@@ -887,17 +976,50 @@ private fun PdfTopAppBar(
     onCrashWebView: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val searchFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(showSearch) {
+        if (showSearch) {
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
+    val selecting = selectionText.isNotEmpty() && !showSearch
     TopAppBar(
+        navigationIcon = {
+            if (showSearch) {
+                IconButton(onClick = { onSearchToggle(false) }) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.action_close))
+                }
+            } else if (selecting) {
+                IconButton(onClick = onClearSelection) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.action_close))
+                }
+            }
+        },
         title = {
             if (showSearch) {
-                OutlinedTextField(
+                BasicTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text(stringResource(R.string.search_hint)) },
                     singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
+                    cursorBrush = SolidColor(Color(0xFF64B5F6)),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
+                    decorationBox = { inner ->
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                stringResource(R.string.find_hint),
+                                color = Color(0xFF9E9E9E),
+                                fontSize = 20.sp
+                            )
+                        }
+                        inner()
+                    }
                 )
+            } else if (selecting) {
+                Text(stringResource(R.string.select_text), maxLines = 1)
             } else {
                 Text(title, maxLines = 1)
             }
@@ -908,9 +1030,10 @@ private fun PdfTopAppBar(
             if (showSearch) {
                 if (searchQuery.length >= 2) {
                     Text(
-                        text = searchResults.second.toString() + "/" +
+                        text = searchResults.second.toString() + " of " +
                             searchResults.first.toString(),
-                        maxLines = 1
+                        maxLines = 1,
+                        color = Color(0xFFBDBDBD)
                     )
                 }
                 IconButton(
@@ -918,7 +1041,7 @@ private fun PdfTopAppBar(
                     enabled = searchResults.first > 0
                 ) {
                     Icon(
-                        Icons.Default.KeyboardArrowUp,
+                        Icons.Default.ChevronLeft,
                         contentDescription = stringResource(R.string.search_previous)
                     )
                 }
@@ -927,14 +1050,21 @@ private fun PdfTopAppBar(
                     enabled = searchResults.first > 0
                 ) {
                     Icon(
-                        Icons.Default.KeyboardArrowDown,
+                        Icons.Default.ChevronRight,
                         contentDescription = stringResource(R.string.search_next)
                     )
                 }
-                IconButton(onClick = { onSearchToggle(false) }) {
+            } else if (selecting) {
+                IconButton(onClick = onCopyAll) {
                     Icon(
-                        Icons.Default.Close,
-                        contentDescription = stringResource(R.string.action_close)
+                        Icons.Default.SelectAll,
+                        contentDescription = stringResource(R.string.action_copy_all)
+                    )
+                }
+                IconButton(onClick = onCopySelection) {
+                    Icon(
+                        Icons.Default.ContentCopy,
+                        contentDescription = stringResource(R.string.action_copy)
                     )
                 }
             } else if (documentLoaded && hasPages) {
@@ -946,7 +1076,7 @@ private fun PdfTopAppBar(
                 }
             }
 
-            if (documentLoaded) {
+            if (documentLoaded && !showSearch && !selecting) {
                 IconButton(onClick = { onMenuToggle(true) }) {
                     Icon(
                         Icons.Default.MoreVert,
@@ -1044,6 +1174,16 @@ private fun PdfTopAppBar(
                                 if (singlePageMode) {
                                     Icon(Icons.Default.Check, contentDescription = null)
                                 }
+                            }
+                        )
+                    }
+                    if (hasPages) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_present)) },
+                            onClick = { onMenuToggle(false); onPresent() },
+                            enabled = enabled,
+                            leadingIcon = {
+                                Icon(Icons.Default.Slideshow, contentDescription = null)
                             }
                         )
                     }

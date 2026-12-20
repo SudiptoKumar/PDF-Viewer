@@ -69,4 +69,11 @@
     <string name="unknown_file_size">Unknown</string>
     <string name="view_continuous">Continuous scroll</string>
     <string name="view_single">One page</string>
+    <string name="action_present">Present</string>
+    <string name="exit_present">Exit</string>
+    <string name="select_text">Select text</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_copy_all">Copy all</string>
+    <string name="copied">Copied</string>
+    <string name="find_hint">Find…</string>
 </resources>

@@ -93,6 +93,18 @@ class PdfViewModel(
         _searchResults.value = total to current
     }
 
+    private val _selectionText = MutableStateFlow("")
+    val selectionText: StateFlow<String> = _selectionText.asStateFlow()
+    fun setSelectionText(value: String) { _selectionText.value = value }
+
+    private val _copyTextEvent = Channel<String>(Channel.BUFFERED)
+    val copyTextEvent: Flow<String> = _copyTextEvent.receiveAsFlow()
+    fun requestCopyText(value: String) { _copyTextEvent.trySend(value) }
+
+    private val _presentExitEvent = Channel<Unit>(Channel.BUFFERED)
+    val presentExitEvent: Flow<Unit> = _presentExitEvent.receiveAsFlow()
+    fun requestPresentExit() { _presentExitEvent.trySend(Unit) }
+
     enum class PasswordStatus {
         MissingPassword,
         InvalidPassword,
