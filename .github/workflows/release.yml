@@ -6,7 +6,7 @@ on:
       tag:
         description: "Release tag"
         required: true
-        default: "v1.0.3"
+        default: "v1.0.4"
   push:
     tags:
       - "v*"
@@ -52,7 +52,7 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           mkdir -p dist
-          VERSION="${TAG:-v1.0.3}"; VERSION="${VERSION#v}"
+          VERSION="${TAG:-v1.0.4}"; VERSION="${VERSION#v}"
           cp app/build/outputs/apk/release/*.apk "dist/PDF-Viewer-$VERSION.apk"
           ls -lh dist/
       - name: Publish GitHub Release

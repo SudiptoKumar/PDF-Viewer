@@ -10,6 +10,7 @@
             android:memtagMode="async">
         <activity android:name=".PdfViewer"
                 android:documentLaunchMode="always"
+                android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
                 android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

@@ -376,9 +376,13 @@ fun PdfViewerScreen(
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    LaunchedEffect(documentLoaded, singlePageMode) {
-        if (documentLoaded && !presentMode) {
-            val mode = if (singlePageMode) "single" else "continuous"
+    LaunchedEffect(documentLoaded, singlePageMode, presentMode) {
+        if (documentLoaded) {
+            val mode = when {
+                presentMode -> "present"
+                singlePageMode -> "single"
+                else -> "continuous"
+            }
             webView?.evaluateJavascript("setViewMode('$mode')", null)
         }
     }

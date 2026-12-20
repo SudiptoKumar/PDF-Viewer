@@ -44,20 +44,24 @@ function fitWidthZoom(baseWidth) {
 }
 
 function layoutPages() {
-    let topPad = insetCss(channel.getInsetTop()) + PAGE_GAP;
+    const insetTop = viewMode === "present" ? 0 : insetCss(channel.getInsetTop());
+    let topPad = insetTop + PAGE_GAP;
     if (viewMode !== "continuous") {
         const entry = entries[currentPage - 1];
         if (entry) {
             const pageHeight = entry.baseHeight * zoomRatio;
-            const available = globalThis.innerHeight - insetCss(channel.getInsetTop());
-            topPad = Math.max(topPad, insetCss(channel.getInsetTop()) +
+            const available = globalThis.innerHeight - insetTop;
+            topPad = Math.max(viewMode === "present" ? 0 : topPad, insetTop +
                 Math.max(0, (available - pageHeight) / 2));
         }
     }
     pagesEl.style.paddingTop = topPad + "px";
-    pagesEl.style.paddingBottom = (insetCss(channel.getInsetBottom()) + PAGE_GAP) + "px";
-    pagesEl.style.paddingLeft = insetCss(channel.getInsetLeft()) + "px";
-    pagesEl.style.paddingRight = insetCss(channel.getInsetRight()) + "px";
+    pagesEl.style.paddingBottom = viewMode === "present" ? "0px" :
+        (insetCss(channel.getInsetBottom()) + PAGE_GAP) + "px";
+    pagesEl.style.paddingLeft = viewMode === "present" ? "0px" :
+        insetCss(channel.getInsetLeft()) + "px";
+    pagesEl.style.paddingRight = viewMode === "present" ? "0px" :
+        insetCss(channel.getInsetRight()) + "px";
     for (const entry of entries) {
         const width = entry.baseWidth * zoomRatio;
         const height = entry.baseHeight * zoomRatio;
@@ -720,6 +724,21 @@ globalThis.addEventListener("touchend", function (event) {
 }, { passive: true });
 
 globalThis.onresize = () => {
+    if (pdfDoc !== null && entries.length > 0 && viewMode === "present") {
+        const entry = entries[currentPage - 1];
+        if (entry) {
+            zoomRatio = fitPageZoom(entry);
+            channel.setZoomRatio(zoomRatio);
+            generation++;
+            entry.renderedZoom = 0;
+            entry.textDiv.replaceChildren();
+            applyViewMode();
+            layoutPages();
+            globalThis.scrollTo(0, 0);
+            queueVisiblePages();
+        }
+        return;
+    }
     if (pdfDoc !== null && entries.length > 0 && !userZoomed) {
         const anchor = captureAnchor(globalThis.innerHeight / 2);
         zoomRatio = fitWidthZoom(placeholderBase.width);
