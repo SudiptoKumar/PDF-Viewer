@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.Print
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.focus.FocusRequester
@@ -681,6 +682,7 @@ fun PdfViewerScreen(
                 onCustomZoom = { showCustomZoom = true },
                 onOutline = { showOutline = true },
                 onShare = { shareDocument(context, viewModel) },
+                onPrint = { printDocument(context, viewModel) },
                 onSaveAs = {
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -959,6 +961,47 @@ private fun shareDocument(context: Context, viewModel: PdfViewModel) {
     )
 }
 
+private fun printDocument(context: Context, viewModel: PdfViewModel) {
+    val uri = viewModel.uri.value ?: return
+    val jobName = viewModel.documentName.value.ifEmpty { "PDF Viewer" }
+    val printManager = context.getSystemService(Context.PRINT_SERVICE)
+        as android.print.PrintManager
+    val adapter = object : android.print.PrintDocumentAdapter() {
+        override fun onLayout(
+            oldAttributes: android.print.PrintAttributes?,
+            newAttributes: android.print.PrintAttributes?,
+            cancellationSignal: android.os.CancellationSignal?,
+            callback: LayoutResultCallback,
+            extras: android.os.Bundle?
+        ) {
+            val info = android.print.PrintDocumentInfo.Builder(jobName)
+                .setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                .setPageCount(android.print.PrintDocumentInfo.PAGE_COUNT_UNKNOWN)
+                .build()
+            callback.onLayoutFinished(info, true)
+        }
+
+        override fun onWrite(
+            pages: Array<out android.print.PageRange>,
+            destination: android.os.ParcelFileDescriptor,
+            cancellationSignal: android.os.CancellationSignal?,
+            callback: WriteResultCallback
+        ) {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    java.io.FileOutputStream(destination.fileDescriptor).use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: throw java.io.IOException("Cannot open document")
+                callback.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES))
+            } catch (e: Exception) {
+                callback.onWriteFailed(e.message)
+            }
+        }
+    }
+    printManager.print(jobName, adapter, null)
+}
+
 private fun purgeWebView(webView: WebView) {
     webView.removeJavascriptInterface("channel")
     (webView.parent as? ViewGroup)?.removeView(webView)
@@ -1009,6 +1052,7 @@ private fun PdfTopAppBar(
     onCustomZoom: () -> Unit,
     onOutline: () -> Unit,
     onShare: () -> Unit,
+    onPrint: () -> Unit,
     onSaveAs: () -> Unit,
     onDocumentProperties: () -> Unit,
     onToggleTextLayer: () -> Unit,
@@ -1139,28 +1183,6 @@ private fun PdfTopAppBar(
                     )
                     if (hasPages) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_previous)) },
-                            onClick = { onMenuToggle(false); onPrevious() },
-                            enabled = enabled && page > 1,
-                            leadingIcon = {
-                                Icon(
-                                    painterResource(R.drawable.ic_navigate_before_24dp),
-                                    contentDescription = null
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_next)) },
-                            onClick = { onMenuToggle(false); onNext() },
-                            enabled = enabled && page < numPages,
-                            leadingIcon = {
-                                Icon(
-                                    painterResource(R.drawable.ic_navigate_next_24dp),
-                                    contentDescription = null
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
                             text = { Text(stringResource(R.string.action_first)) },
                             onClick = { onMenuToggle(false); onFirst() },
                             enabled = enabled,
@@ -1289,6 +1311,16 @@ private fun PdfTopAppBar(
                                     painterResource(R.drawable.ic_save_24dp),
                                     contentDescription = null
                                 )
+                            }
+                        )
+                    }
+                    if (hasUri) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_print)) },
+                            onClick = { onMenuToggle(false); onPrint() },
+                            enabled = enabled,
+                            leadingIcon = {
+                                Icon(Icons.Default.Print, contentDescription = null)
                             }
                         )
                     }

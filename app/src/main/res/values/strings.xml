@@ -76,4 +76,5 @@
     <string name="action_copy_all">Copy all</string>
     <string name="copied">Copied</string>
     <string name="find_hint">Find…</string>
+    <string name="action_print">Print</string>
 </resources>
