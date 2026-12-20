@@ -6,7 +6,7 @@ on:
       tag:
         description: "Release tag"
         required: true
-        default: "v1.0.0"
+        default: "v1.0.1"
   push:
     tags:
       - "v*"
@@ -31,12 +31,29 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm test
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > keystore.p12
+          cat > keystore.properties << EOF
+          storeFile=keystore.p12
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
       - name: Build release APK
         run: ./gradlew assembleRelease --stacktrace
       - name: Prepare APK
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk dist/PDF-Viewer-1.0.0.apk
+          VERSION="${TAG:-v1.0.1}"; VERSION="${VERSION#v}"
+          cp app/build/outputs/apk/release/*.apk "dist/PDF-Viewer-$VERSION.apk"
           ls -lh dist/
       - name: Publish GitHub Release
         env:
@@ -44,7 +61,7 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           cat > release-notes.md << 'NOTES'
-          ## PDF Viewer 1.0.0 — test candidate
+          ## PDF Viewer — test candidate
 
           Install the APK, then tap any PDF file and choose **PDF Viewer**. The app stays hidden from the home screen and app drawer — it only opens from PDF files.
 
@@ -56,13 +73,13 @@ jobs:
           Please test scroll, search, zoom, outline, and encrypted PDFs, and report with screenshots.
           NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/PDF-Viewer-1.0.0.apk --clobber
+            gh release upload "$TAG" dist/*.apk --clobber
           else
-            gh release create "$TAG" dist/PDF-Viewer-1.0.0.apk \
-              --title "PDF Viewer 1.0.0" \
+            gh release create "$TAG" dist/*.apk \
+              --title "PDF Viewer $TAG" \
               --notes-file release-notes.md
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: PDF-Viewer-1.0.0-apk
-          path: dist/PDF-Viewer-1.0.0.apk
+          name: PDF-Viewer-apk
+          path: dist/*.apk
