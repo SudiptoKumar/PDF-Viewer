@@ -24,9 +24,13 @@
 
 ## Screenshots
 
-| Reading | Outline | Menu |
-|---|---|---|
-| <img src=".github/assets/screenshot-reading.png" alt="Reading a PDF with continuous scroll" width="240" /> | <img src=".github/assets/screenshot-outline.png" alt="Document outline" width="240" /> | <img src=".github/assets/screenshot-menu.png" alt="Viewer menu" width="240" /> |
+| Reading | Menu |
+|---|---|
+| <img src=".github/assets/screenshot-reading.png" alt="Reading a PDF with continuous scroll" width="280" /> | <img src=".github/assets/screenshot-menu.png" alt="Viewer menu with Present and Print" width="280" /> |
+
+**Present mode** — full screen, auto-rotated, nothing cut:
+
+<img src=".github/assets/screenshot-present.png" alt="Present mode full screen" width="720" />
 
 ## Why PDF Viewer
 
