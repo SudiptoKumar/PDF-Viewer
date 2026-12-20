@@ -563,6 +563,8 @@ fun PdfViewerScreen(
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            // No rubber-band stretch on swipe/scroll edges.
+                            overScrollMode = android.view.View.OVER_SCROLL_NEVER
                             settings.apply {
                                 allowContentAccess = false
                                 allowFileAccess = false
