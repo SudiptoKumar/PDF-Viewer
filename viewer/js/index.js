@@ -28,6 +28,7 @@ let searchMatches = [];
 let searchIndex = -1;
 let pageTexts = null;
 let pendingSearchPage = 0;
+let viewMode = "continuous";
 
 const pagesEl = document.getElementById("pages");
 const MAX_RENDERED_PAGES = 9;
@@ -206,8 +207,31 @@ function renderEntry(entry) {
     });
 }
 
+function applyViewMode() {
+    for (const entry of entries) {
+        entry.div.style.display =
+            viewMode === "single" && entry.pageNumber !== currentPage ? "none" : "";
+    }
+}
+
+globalThis.setViewMode = function (mode) {
+    viewMode = mode === "single" ? "single" : "continuous";
+    applyViewMode();
+    if (entries.length > 0) {
+        globalThis.scrollToPage(currentPage);
+    }
+    queueVisiblePages();
+};
+
 function queueVisiblePages() {
     if (!pdfDoc) {
+        return;
+    }
+    if (viewMode === "single") {
+        const entry = entries[currentPage - 1];
+        if (entry) {
+            renderEntry(entry);
+        }
         return;
     }
     const top = globalThis.scrollY - globalThis.innerHeight;
@@ -222,7 +246,7 @@ function queueVisiblePages() {
 }
 
 function updateCurrentPage() {
-    if (entries.length === 0) {
+    if (entries.length === 0 || viewMode === "single") {
         return;
     }
     const probe = globalThis.scrollY + globalThis.innerHeight * 0.4;
@@ -258,6 +282,7 @@ globalThis.scrollToPage = function (pageNumber) {
         return;
     }
     currentPage = pageNumber;
+    applyViewMode();
     const top = entry.div.offsetTop - insetCss(channel.getInsetTop()) - PAGE_GAP;
     globalThis.scrollTo(0, Math.max(0, top));
     queueVisiblePages();
@@ -545,6 +570,31 @@ globalThis.clearSearch = function () {
     pendingSearchPage = 0;
     highlightAll();
 };
+
+let touchStartX = 0;
+let touchStartY = 0;
+let touchStartTime = 0;
+globalThis.addEventListener("touchstart", function (event) {
+    if (event.touches.length === 1) {
+        touchStartX = event.touches[0].clientX;
+        touchStartY = event.touches[0].clientY;
+        touchStartTime = Date.now();
+    }
+}, { passive: true });
+globalThis.addEventListener("touchend", function (event) {
+    if (viewMode !== "single" || !pdfDoc || event.changedTouches.length !== 1) {
+        return;
+    }
+    const dx = event.changedTouches[0].clientX - touchStartX;
+    const dy = event.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 60 && Date.now() - touchStartTime < 600) {
+        const target = dx < 0 ? currentPage + 1 : currentPage - 1;
+        if (target >= 1 && target <= pdfDoc.numPages) {
+            globalThis.scrollToPage(target);
+            channel.setCurrentPage(target);
+        }
+    }
+}, { passive: true });
 
 globalThis.onresize = () => {
     if (pdfDoc !== null && entries.length > 0 && !userZoomed) {

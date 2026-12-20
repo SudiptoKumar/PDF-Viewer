@@ -34,6 +34,7 @@ Most PDF apps want an account, a home screen, a library, and your files in their
 
 ## Features
 
+- **Continuous scroll (default) or One page** — switch anytime from the 3-dot menu; swipe between pages in One page mode
 - **Continuous scroll** — all pages stacked vertically; scroll smoothly from page to page, pages render lazily so large PDFs stay fast
 - **Hidden after install** — no launcher icon, no home section; tap a PDF file and choose PDF Viewer
 - **No permissions** — the app requests zero Android permissions

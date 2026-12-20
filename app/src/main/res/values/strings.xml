@@ -67,4 +67,6 @@
     <string name="zoom_range">Percentage (%1$d–%2$d%%)</string>
 
     <string name="unknown_file_size">Unknown</string>
+    <string name="view_continuous">Continuous scroll</string>
+    <string name="view_single">One page</string>
 </resources>

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -266,6 +267,7 @@ fun PdfViewerScreen(
     var showCustomZoom by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
+    var singlePageMode by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     var webViewRelease by remember { mutableIntStateOf(getWebViewRelease()) }
@@ -303,6 +305,12 @@ fun PdfViewerScreen(
 
     val channel = remember { PdfJsChannel(viewModel) }
 
+    LaunchedEffect(documentLoaded, singlePageMode) {
+        if (documentLoaded) {
+            val mode = if (singlePageMode) "single" else "continuous"
+            webView?.evaluateJavascript("setViewMode('$mode')", null)
+        }
+    }
     LaunchedEffect(showSearch, searchQuery, documentLoaded) {
         if (showSearch && documentLoaded) {
             delay(400)
@@ -537,6 +545,12 @@ fun PdfViewerScreen(
                 },
                 onSearchNext = {
                     webView?.evaluateJavascript("searchNext()", null)
+                },
+                singlePageMode = singlePageMode,
+                onViewModeChange = { single ->
+                    singlePageMode = single
+                    val mode = if (single) "single" else "continuous"
+                    webView?.evaluateJavascript("setViewMode('$mode')", null)
                 },
                 onPrevious = { jumpToPage(viewModel, webView, page - 1) },
                 onNext = { jumpToPage(viewModel, webView, page + 1) },
@@ -851,6 +865,8 @@ private fun PdfTopAppBar(
     onSearchQueryChange: (String) -> Unit,
     onSearchPrevious: () -> Unit,
     onSearchNext: () -> Unit,
+    singlePageMode: Boolean,
+    onViewModeChange: (Boolean) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onOpen: () -> Unit,
@@ -1006,6 +1022,28 @@ private fun PdfTopAppBar(
                                     painterResource(R.drawable.ic_pageview_24dp),
                                     contentDescription = null
                                 )
+                            }
+                        )
+                    }
+                    if (hasPages) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.view_continuous)) },
+                            onClick = { onMenuToggle(false); onViewModeChange(false) },
+                            enabled = enabled,
+                            leadingIcon = {
+                                if (!singlePageMode) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.view_single)) },
+                            onClick = { onMenuToggle(false); onViewModeChange(true) },
+                            enabled = enabled,
+                            leadingIcon = {
+                                if (singlePageMode) {
+                                    Icon(Icons.Default.Check, contentDescription = null)
+                                }
                             }
                         )
                     }
