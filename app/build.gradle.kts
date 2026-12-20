@@ -65,8 +65,11 @@ android {
             isShrinkResources = true
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (useKeystoreProperties) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (useKeystoreProperties) {
+                signingConfigs.getByName("release")
+            } else {
+                // Installable test releases from CI without a private keystore.
+                signingConfigs.getByName("debug")
             }
         }
 
