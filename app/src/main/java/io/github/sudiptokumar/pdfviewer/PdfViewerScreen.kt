@@ -44,7 +44,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Info
@@ -125,6 +129,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
@@ -260,6 +265,9 @@ fun PdfViewerScreen(
     var showDocProperties by rememberSaveable { mutableStateOf(false) }
     var showCustomZoom by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     var webViewRelease by remember { mutableIntStateOf(getWebViewRelease()) }
     val webViewOk = webViewRelease >= MIN_WEBVIEW_RELEASE
     var toolbarHeightPx by remember { mutableFloatStateOf(0f) }
@@ -294,6 +302,21 @@ fun PdfViewerScreen(
     }
 
     val channel = remember { PdfJsChannel(viewModel) }
+
+    LaunchedEffect(showSearch, searchQuery, documentLoaded) {
+        if (showSearch && documentLoaded) {
+            delay(400)
+            if (searchQuery.length >= 2) {
+                webView?.evaluateJavascript(
+                    "searchDocument(" + JSONObject.quote(searchQuery) + ")",
+                    null
+                )
+            } else {
+                webView?.evaluateJavascript("clearSearch()", null)
+                viewModel.setSearchResults(0, 0)
+            }
+        }
+    }
 
     SideEffect {
         WindowCompat.getInsetsController(activity.window, view)
@@ -497,6 +520,24 @@ fun PdfViewerScreen(
                 hasUri = uri != null,
                 showMenu = showMenu,
                 onMenuToggle = { showMenu = it },
+                showSearch = showSearch,
+                searchQuery = searchQuery,
+                searchResults = searchResults,
+                onSearchToggle = { open ->
+                    showSearch = open
+                    if (!open) {
+                        searchQuery = ""
+                        viewModel.setSearchResults(0, 0)
+                        webView?.evaluateJavascript("clearSearch()", null)
+                    }
+                },
+                onSearchQueryChange = { searchQuery = it },
+                onSearchPrevious = {
+                    webView?.evaluateJavascript("searchPrevious()", null)
+                },
+                onSearchNext = {
+                    webView?.evaluateJavascript("searchNext()", null)
+                },
                 onPrevious = { jumpToPage(viewModel, webView, page - 1) },
                 onNext = { jumpToPage(viewModel, webView, page + 1) },
                 onOpen = {
@@ -803,6 +844,13 @@ private fun PdfTopAppBar(
     hasUri: Boolean,
     showMenu: Boolean,
     onMenuToggle: (Boolean) -> Unit,
+    showSearch: Boolean,
+    searchQuery: String,
+    searchResults: Pair<Int, Int>,
+    onSearchToggle: (Boolean) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchPrevious: () -> Unit,
+    onSearchNext: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onOpen: () -> Unit,
@@ -824,30 +872,62 @@ private fun PdfTopAppBar(
     modifier: Modifier = Modifier
 ) {
     TopAppBar(
-        title = { Text(title, maxLines = 1) },
+        title = {
+            if (showSearch) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = { Text(stringResource(R.string.search_hint)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Text(title, maxLines = 1)
+            }
+        },
         modifier = modifier,
         colors = darkTopAppBarColors(),
         actions = {
-            if (documentLoaded && hasPages) {
-                IconButton(onClick = onPrevious, enabled = enabled && page > 1) {
-                    Icon(
-                        painterResource(R.drawable.ic_navigate_before_24dp),
-                        contentDescription = stringResource(R.string.action_previous)
+            if (showSearch) {
+                if (searchQuery.length >= 2) {
+                    Text(
+                        text = searchResults.second.toString() + "/" +
+                            searchResults.first.toString(),
+                        maxLines = 1
                     )
                 }
-                IconButton(onClick = onNext, enabled = enabled && page < numPages) {
+                IconButton(
+                    onClick = onSearchPrevious,
+                    enabled = searchResults.first > 0
+                ) {
                     Icon(
-                        painterResource(R.drawable.ic_navigate_next_24dp),
-                        contentDescription = stringResource(R.string.action_next)
+                        Icons.Default.KeyboardArrowUp,
+                        contentDescription = stringResource(R.string.search_previous)
                     )
                 }
-            }
-
-            IconButton(onClick = onOpen, enabled = !webViewCrashed && webViewOk) {
-                Icon(
-                    painterResource(R.drawable.ic_open_file_24dp),
-                    contentDescription = stringResource(R.string.action_open)
-                )
+                IconButton(
+                    onClick = onSearchNext,
+                    enabled = searchResults.first > 0
+                ) {
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.search_next)
+                    )
+                }
+                IconButton(onClick = { onSearchToggle(false) }) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = stringResource(R.string.action_close)
+                    )
+                }
+            } else if (documentLoaded && hasPages) {
+                IconButton(onClick = { onSearchToggle(true) }, enabled = enabled) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = stringResource(R.string.action_search)
+                    )
+                }
             }
 
             if (documentLoaded) {
@@ -861,7 +941,40 @@ private fun PdfTopAppBar(
                     expanded = showMenu,
                     onDismissRequest = { onMenuToggle(false) }
                 ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_open)) },
+                        onClick = { onMenuToggle(false); onOpen() },
+                        enabled = !webViewCrashed && webViewOk,
+                        leadingIcon = {
+                            Icon(
+                                painterResource(R.drawable.ic_open_file_24dp),
+                                contentDescription = null
+                            )
+                        }
+                    )
                     if (hasPages) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_previous)) },
+                            onClick = { onMenuToggle(false); onPrevious() },
+                            enabled = enabled && page > 1,
+                            leadingIcon = {
+                                Icon(
+                                    painterResource(R.drawable.ic_navigate_before_24dp),
+                                    contentDescription = null
+                                )
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_next)) },
+                            onClick = { onMenuToggle(false); onNext() },
+                            enabled = enabled && page < numPages,
+                            leadingIcon = {
+                                Icon(
+                                    painterResource(R.drawable.ic_navigate_next_24dp),
+                                    contentDescription = null
+                                )
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.action_first)) },
                             onClick = { onMenuToggle(false); onFirst() },

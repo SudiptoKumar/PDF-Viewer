@@ -39,7 +39,8 @@ Most PDF apps want an account, a home screen, a library, and your files in their
 - **No permissions** — the app requests zero Android permissions
 - **No network** — documents are rendered fully offline in a sandboxed viewer
 - **Pinch zoom** — smooth pinch-to-zoom plus preset zoom levels from 25% to 1000%
-- **Page navigation** — previous / next, first / last, and jump to page
+- **Search** — find text in the document from the toolbar search icon, with highlighted results and next / previous jumping
+- **Clean toolbar** — only Search and the menu; open, page navigation, outline, share, and properties live in the menu
 - **Document outline** — table of contents with nested chapters
 - **Encrypted PDFs** — password prompt for protected documents
 - **Text selection** — selectable text layer on every page

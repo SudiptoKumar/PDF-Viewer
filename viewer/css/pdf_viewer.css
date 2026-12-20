@@ -57,3 +57,12 @@ body {
 [data-main-rotation="270"] {
     transform: rotate(270deg);
 }
+
+.page .textLayer span.search-highlight {
+    background-color: rgba(255, 213, 0, 0.55);
+    border-radius: 2px;
+}
+
+.page .textLayer span.search-current {
+    background-color: rgba(255, 140, 0, 0.75);
+}

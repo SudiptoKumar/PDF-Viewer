@@ -33,6 +33,11 @@ class PdfJsChannel(private val viewModel: PdfViewModel) {
     }
 
     @JavascriptInterface
+    fun setSearchResults(total: Int, current: Int) {
+        viewModel.setSearchResults(total, current)
+    }
+
+    @JavascriptInterface
     fun getZoomRatio(): Float = viewModel.zoomRatio.value
 
     @JavascriptInterface

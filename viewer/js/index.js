@@ -23,6 +23,11 @@ let isTextLayerVisible = false;
 let generation = 0;
 let scrollQueued = false;
 let placeholderBase = { width: 595, height: 842 };
+let searchQuery = "";
+let searchMatches = [];
+let searchIndex = -1;
+let pageTexts = null;
+let pendingSearchPage = 0;
 
 const pagesEl = document.getElementById("pages");
 const MAX_RENDERED_PAGES = 9;
@@ -185,6 +190,11 @@ function renderEntry(entry) {
             entry.renderedZoom = renderZoom;
             entry.renderedRotation = renderRotation;
             entry.textDiv.hidden = false;
+            highlightEntry(entry);
+            if (pendingSearchPage === entry.pageNumber) {
+                pendingSearchPage = 0;
+                scrollToSearchMatch();
+            }
             evictFarPages();
         } else {
             queueVisiblePages();
@@ -347,6 +357,11 @@ globalThis.toggleTextLayerVisibility = function () {
 
 globalThis.loadDocument = function () {
     userZoomed = false;
+    searchQuery = "";
+    searchMatches = [];
+    searchIndex = -1;
+    pageTexts = null;
+    pendingSearchPage = 0;
     generation++;
     const pdfPassword = channel.getPassword();
     const loadingTask = getDocument({
@@ -401,6 +416,134 @@ globalThis.loadDocument = function () {
         console.error(reason.name + ": " + reason.message);
         channel.onLoadError();
     });
+};
+
+
+function highlightEntry(entry) {
+    const query = searchQuery.toLowerCase();
+    const current = searchMatches[searchIndex];
+    let seenOnPage = 0;
+    for (const span of entry.textDiv.querySelectorAll("span")) {
+        span.classList.remove("search-highlight", "search-current");
+        if (query && span.textContent.toLowerCase().includes(query)) {
+            span.classList.add("search-highlight");
+            if (current && current.page === entry.pageNumber &&
+                    seenOnPage === current.ordinalOnPage) {
+                span.classList.add("search-current");
+            }
+            seenOnPage++;
+        }
+    }
+}
+
+function highlightAll() {
+    for (const entry of entries) {
+        if (entry.renderedZoom !== 0) {
+            highlightEntry(entry);
+        }
+    }
+}
+
+function scrollToSearchMatch() {
+    const match = searchMatches[searchIndex];
+    if (!match) {
+        return;
+    }
+    const entry = entries[match.page - 1];
+    if (!entry) {
+        return;
+    }
+    currentPage = match.page;
+    channel.setCurrentPage(match.page);
+    if (entry.renderedZoom === 0) {
+        pendingSearchPage = match.page;
+        globalThis.scrollToPage(match.page);
+        return;
+    }
+    highlightEntry(entry);
+    const current = entry.textDiv.querySelector(".search-current");
+    const offset = current ? current.offsetTop : 0;
+    const top = entry.div.offsetTop + offset - insetCss(channel.getInsetTop()) - 72;
+    globalThis.scrollTo(0, Math.max(0, top));
+    queueVisiblePages();
+}
+
+async function extractPageTexts() {
+    if (pageTexts) {
+        return pageTexts;
+    }
+    pageTexts = [];
+    for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber++) {
+        const page = await pdfDoc.getPage(pageNumber);
+        const content = await page.getTextContent();
+        pageTexts.push(content.items.map((item) => item.str).join(" "));
+    }
+    return pageTexts;
+}
+
+globalThis.searchDocument = function (query) {
+    searchQuery = query.trim();
+    searchMatches = [];
+    searchIndex = -1;
+    if (!pdfDoc || searchQuery.length < 2) {
+        channel.setSearchResults(0, 0);
+        highlightAll();
+        return;
+    }
+    const needle = searchQuery.toLowerCase();
+    extractPageTexts().then(function (texts) {
+        if (searchQuery.toLowerCase() !== needle) {
+            return;
+        }
+        texts.forEach(function (text, index) {
+            const haystack = text.toLowerCase();
+            let ordinalOnPage = 0;
+            let position = haystack.indexOf(needle);
+            while (position !== -1) {
+                searchMatches.push({ page: index + 1, ordinalOnPage: ordinalOnPage });
+                ordinalOnPage++;
+                position = haystack.indexOf(needle, position + needle.length);
+            }
+        });
+        searchIndex = searchMatches.length > 0 ? 0 : -1;
+        channel.setSearchResults(
+            searchMatches.length,
+            searchIndex >= 0 ? searchIndex + 1 : 0
+        );
+        highlightAll();
+        scrollToSearchMatch();
+    }).catch(function (error) {
+        console.log("search error: " + error);
+        channel.setSearchResults(0, 0);
+    });
+};
+
+globalThis.searchNext = function () {
+    if (searchMatches.length === 0) {
+        return;
+    }
+    searchIndex = (searchIndex + 1) % searchMatches.length;
+    channel.setSearchResults(searchMatches.length, searchIndex + 1);
+    highlightAll();
+    scrollToSearchMatch();
+};
+
+globalThis.searchPrevious = function () {
+    if (searchMatches.length === 0) {
+        return;
+    }
+    searchIndex = (searchIndex - 1 + searchMatches.length) % searchMatches.length;
+    channel.setSearchResults(searchMatches.length, searchIndex + 1);
+    highlightAll();
+    scrollToSearchMatch();
+};
+
+globalThis.clearSearch = function () {
+    searchQuery = "";
+    searchMatches = [];
+    searchIndex = -1;
+    pendingSearchPage = 0;
+    highlightAll();
 };
 
 globalThis.onresize = () => {

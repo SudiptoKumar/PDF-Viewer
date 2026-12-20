@@ -86,6 +86,13 @@ class PdfViewModel(
         _pageIndicator.value++
     }
 
+    private val _searchResults = MutableStateFlow<Pair<Int, Int>>(0 to 0)
+    val searchResults: StateFlow<Pair<Int, Int>> = _searchResults.asStateFlow()
+
+    fun setSearchResults(total: Int, current: Int) {
+        _searchResults.value = total to current
+    }
+
     enum class PasswordStatus {
         MissingPassword,
         InvalidPassword,
