@@ -79,6 +79,7 @@ class PdfViewModel(
     val toolbarVisible: StateFlow<Boolean> = _toolbarVisible.asStateFlow()
     fun setToolbarVisible(value: Boolean) { _toolbarVisible.value = value }
     @Volatile var toolbarAutoHideEnabled: Boolean = true
+    @Volatile var presentActive: Boolean = false
 
     private val _pageIndicator = MutableStateFlow(0)
     val pageIndicator: StateFlow<Int> = _pageIndicator.asStateFlow()

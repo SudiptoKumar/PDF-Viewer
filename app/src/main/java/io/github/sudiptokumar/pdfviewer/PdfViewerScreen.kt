@@ -367,6 +367,8 @@ fun PdfViewerScreen(
         }
     }
     LaunchedEffect(presentMode) {
+        viewModel.presentActive = presentMode
+        if (presentMode) viewModel.setToolbarVisible(false)
         val controller = WindowCompat.getInsetsController(activity.window, view)
         if (presentMode) {
             controller.systemBarsBehavior =
@@ -450,6 +452,7 @@ fun PdfViewerScreen(
         val wv = webView ?: return@DisposableEffect onDispose {}
         GestureHelper.attach(context, wv, object : GestureHelper.GestureListener {
             override fun onTapUp(): Boolean {
+                if (viewModel.presentActive) return false
                 if (viewModel.uri.value == null) return false
                 wv.evaluateJavascript("isTextSelected()") { selection ->
                     if (!selection.toBoolean()) {
