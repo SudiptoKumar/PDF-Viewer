@@ -1,0 +1,416 @@
+import "./polyfill.js";
+import {
+    GlobalWorkerOptions,
+    PasswordResponses,
+    TextLayer,
+    getDocument,
+} from "pdfjs-dist";
+import { getSimplifiedOutline } from "./outline.js";
+
+GlobalWorkerOptions.workerSrc = "/viewer/js/worker.js";
+
+// Continuous vertical scroll: every page is stacked in one column and
+// rendered lazily when it approaches the viewport. Pages far from the
+// current position are evicted to keep memory bounded on large documents.
+let pdfDoc = null;
+let outlineAbort = new AbortController();
+let entries = [];
+let zoomRatio = 1;
+let orientationDegrees = 0;
+let currentPage = 1;
+let userZoomed = false;
+let isTextLayerVisible = false;
+let generation = 0;
+let scrollQueued = false;
+let placeholderBase = { width: 595, height: 842 };
+
+const pagesEl = document.getElementById("pages");
+const MAX_RENDERED_PAGES = 9;
+const PAGE_GAP = 12;
+
+function insetCss(value) {
+    return value / globalThis.devicePixelRatio;
+}
+
+function fitWidthZoom(baseWidth) {
+    const ratio = document.body.clientWidth / baseWidth;
+    return Math.max(Math.min(ratio, channel.getMaxZoomRatio()), channel.getMinZoomRatio());
+}
+
+function layoutPages() {
+    pagesEl.style.paddingTop = (insetCss(channel.getInsetTop()) + PAGE_GAP) + "px";
+    pagesEl.style.paddingBottom = (insetCss(channel.getInsetBottom()) + PAGE_GAP) + "px";
+    pagesEl.style.paddingLeft = insetCss(channel.getInsetLeft()) + "px";
+    pagesEl.style.paddingRight = insetCss(channel.getInsetRight()) + "px";
+    for (const entry of entries) {
+        const width = entry.baseWidth * zoomRatio;
+        const height = entry.baseHeight * zoomRatio;
+        entry.div.style.width = width + "px";
+        entry.div.style.height = height + "px";
+        entry.canvas.style.width = width + "px";
+        entry.canvas.style.height = height + "px";
+        entry.div.style.setProperty("--scale-factor", zoomRatio.toString());
+        entry.textDiv.style.width = width + "px";
+        entry.textDiv.style.height = height + "px";
+    }
+}
+
+function captureAnchor(viewportY) {
+    const docY = globalThis.scrollY + viewportY;
+    for (const entry of entries) {
+        const top = entry.div.offsetTop;
+        const height = entry.div.offsetHeight || 1;
+        if (docY < top + height || entry === entries[entries.length - 1]) {
+            return { page: entry.pageNumber, fraction: Math.max(0, (docY - top) / height) };
+        }
+    }
+    return { page: currentPage, fraction: 0 };
+}
+
+function restoreAnchor(anchor, viewportY) {
+    const entry = entries[anchor.page - 1];
+    if (!entry) {
+        return;
+    }
+    const top = entry.div.offsetTop + anchor.fraction * entry.div.offsetHeight;
+    globalThis.scrollTo(globalThis.scrollX, Math.max(0, top - viewportY));
+}
+
+function buildPages() {
+    pagesEl.replaceChildren();
+    entries = [];
+    for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber++) {
+        const div = document.createElement("div");
+        div.className = "page";
+        div.dataset.pageNumber = pageNumber.toString();
+        const canvas = document.createElement("canvas");
+        const textDiv = document.createElement("div");
+        textDiv.className = "textLayer";
+        div.append(canvas, textDiv);
+        pagesEl.append(div);
+        entries.push({
+            pageNumber: pageNumber,
+            div: div,
+            canvas: canvas,
+            textDiv: textDiv,
+            page: null,
+            baseWidth: placeholderBase.width,
+            baseHeight: placeholderBase.height,
+            renderedZoom: 0,
+            renderedRotation: -1,
+            rendering: false,
+            task: null,
+        });
+    }
+    layoutPages();
+}
+
+function evictFarPages() {
+    const rendered = entries.filter((entry) => entry.renderedZoom !== 0);
+    if (rendered.length <= MAX_RENDERED_PAGES) {
+        return;
+    }
+    rendered.sort((a, b) =>
+        Math.abs(b.pageNumber - currentPage) - Math.abs(a.pageNumber - currentPage));
+    for (const entry of rendered.slice(0, rendered.length - MAX_RENDERED_PAGES)) {
+        entry.canvas.width = 0;
+        entry.canvas.height = 0;
+        entry.textDiv.replaceChildren();
+        entry.renderedZoom = 0;
+        entry.renderedRotation = -1;
+    }
+}
+
+function renderEntry(entry) {
+    if (entry.rendering || !pdfDoc) {
+        return;
+    }
+    if (entry.renderedZoom === zoomRatio && entry.renderedRotation === orientationDegrees) {
+        return;
+    }
+    entry.rendering = true;
+    const gen = generation;
+    const renderZoom = zoomRatio;
+    const renderRotation = orientationDegrees;
+    pdfDoc.getPage(entry.pageNumber).then(function (page) {
+        entry.page = page;
+        const totalRotation = (renderRotation + page.rotate) % 360;
+        const baseViewport = page.getViewport({ scale: 1, rotation: totalRotation });
+        if (entry.baseWidth !== baseViewport.width || entry.baseHeight !== baseViewport.height) {
+            const anchor = captureAnchor(globalThis.innerHeight / 2);
+            entry.baseWidth = baseViewport.width;
+            entry.baseHeight = baseViewport.height;
+            layoutPages();
+            restoreAnchor(anchor, globalThis.innerHeight / 2);
+        }
+        const viewport = page.getViewport({ scale: renderZoom, rotation: totalRotation });
+        const ratio = globalThis.devicePixelRatio;
+        let renderViewport = viewport;
+        const renderPixels = viewport.width * ratio * viewport.height * ratio;
+        const maxRenderPixels = channel.getMaxRenderPixels();
+        if (renderPixels > maxRenderPixels) {
+            const adjustedScale = Math.sqrt(maxRenderPixels / renderPixels);
+            renderViewport = page.getViewport({
+                scale: renderZoom * adjustedScale,
+                rotation: totalRotation,
+            });
+        }
+        entry.canvas.width = Math.floor(renderViewport.width * ratio);
+        entry.canvas.height = Math.floor(renderViewport.height * ratio);
+        const context = entry.canvas.getContext("2d", { alpha: false });
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, entry.canvas.width, entry.canvas.height);
+        context.scale(ratio, ratio);
+        entry.task = page.render({ canvasContext: context, viewport: renderViewport });
+        return entry.task.promise.then(function () {
+            if (gen !== generation) {
+                return null;
+            }
+            entry.textDiv.replaceChildren();
+            const textLayer = new TextLayer({
+                textContentSource: page.streamTextContent(),
+                container: entry.textDiv,
+                viewport: viewport,
+            });
+            entry.task = {
+                promise: textLayer.render(),
+                cancel: () => textLayer.cancel(),
+            };
+            return entry.task.promise;
+        });
+    }).then(function () {
+        entry.rendering = false;
+        entry.task = null;
+        if (gen === generation) {
+            entry.renderedZoom = renderZoom;
+            entry.renderedRotation = renderRotation;
+            entry.textDiv.hidden = false;
+            evictFarPages();
+        } else {
+            queueVisiblePages();
+        }
+    }).catch(function (error) {
+        entry.rendering = false;
+        entry.task = null;
+        console.log("rendering error page " + entry.pageNumber + ": " + error);
+    });
+}
+
+function queueVisiblePages() {
+    if (!pdfDoc) {
+        return;
+    }
+    const top = globalThis.scrollY - globalThis.innerHeight;
+    const bottom = globalThis.scrollY + globalThis.innerHeight * 2;
+    for (const entry of entries) {
+        const entryTop = entry.div.offsetTop;
+        const entryBottom = entryTop + entry.div.offsetHeight;
+        if (entryBottom >= top && entryTop <= bottom) {
+            renderEntry(entry);
+        }
+    }
+}
+
+function updateCurrentPage() {
+    if (entries.length === 0) {
+        return;
+    }
+    const probe = globalThis.scrollY + globalThis.innerHeight * 0.4;
+    let page = 1;
+    for (const entry of entries) {
+        if (entry.div.offsetTop <= probe) {
+            page = entry.pageNumber;
+        } else {
+            break;
+        }
+    }
+    if (page !== currentPage) {
+        currentPage = page;
+        channel.setCurrentPage(page);
+    }
+}
+
+globalThis.addEventListener("scroll", function () {
+    if (scrollQueued) {
+        return;
+    }
+    scrollQueued = true;
+    globalThis.requestAnimationFrame(function () {
+        scrollQueued = false;
+        updateCurrentPage();
+        queueVisiblePages();
+    });
+}, { passive: true });
+
+globalThis.scrollToPage = function (pageNumber) {
+    const entry = entries[pageNumber - 1];
+    if (!entry) {
+        return;
+    }
+    currentPage = pageNumber;
+    const top = entry.div.offsetTop - insetCss(channel.getInsetTop()) - PAGE_GAP;
+    globalThis.scrollTo(0, Math.max(0, top));
+    queueVisiblePages();
+};
+
+globalThis.onRenderPage = function (mode) {
+    if (!pdfDoc || entries.length === 0) {
+        return;
+    }
+    if (mode === 1 || mode === 2) {
+        userZoomed = true;
+    }
+    const ratio = globalThis.devicePixelRatio;
+    const focusY = mode === 2
+        ? channel.getZoomFocusY() / ratio
+        : globalThis.innerHeight / 2;
+    const anchor = captureAnchor(focusY);
+    const previousRotation = orientationDegrees;
+    orientationDegrees = channel.getDocumentOrientationDegrees();
+    const newZoom = channel.getZoomRatio();
+    if (newZoom > 0) {
+        zoomRatio = newZoom;
+    }
+    if (orientationDegrees !== previousRotation) {
+        const swapped = Math.abs(orientationDegrees - previousRotation) % 180 !== 0;
+        for (const entry of entries) {
+            if (entry.page) {
+                const totalRotation = (orientationDegrees + entry.page.rotate) % 360;
+                const viewport = entry.page.getViewport({ scale: 1, rotation: totalRotation });
+                entry.baseWidth = viewport.width;
+                entry.baseHeight = viewport.height;
+            } else if (swapped) {
+                const width = entry.baseWidth;
+                entry.baseWidth = entry.baseHeight;
+                entry.baseHeight = width;
+            }
+            entry.renderedZoom = 0;
+            entry.textDiv.replaceChildren();
+        }
+        if (swapped) {
+            const width = placeholderBase.width;
+            placeholderBase = { width: placeholderBase.height, height: width };
+        }
+    }
+    if (mode === 2) {
+        for (const entry of entries) {
+            entry.textDiv.hidden = true;
+        }
+    } else {
+        generation++;
+        for (const entry of entries) {
+            if (entry.renderedZoom !== zoomRatio) {
+                entry.textDiv.hidden = true;
+            }
+        }
+    }
+    layoutPages();
+    restoreAnchor(anchor, focusY);
+    if (mode !== 2) {
+        queueVisiblePages();
+    }
+};
+
+globalThis.isTextSelected = function () {
+    return globalThis.getSelection().toString() !== "";
+};
+
+globalThis.getDocumentOutline = function () {
+    pdfDoc.getOutline().then(function (outline) {
+        getSimplifiedOutline(outline, outlineAbort, pdfDoc).then(function (outlineEntries) {
+            if (outlineEntries !== null) {
+                channel.setDocumentOutline(JSON.stringify(outlineEntries));
+            } else {
+                channel.setDocumentOutline(null);
+            }
+        }).catch(function (error) {
+            console.log("getSimplifiedOutline error: " + error);
+        });
+    }).catch(function (error) {
+        console.log("pdfDoc.getOutline error: " + error);
+    });
+};
+
+globalThis.abortDocumentOutline = function () {
+    outlineAbort.abort();
+    outlineAbort = new AbortController();
+};
+
+globalThis.toggleTextLayerVisibility = function () {
+    let textLayerForeground = "red";
+    if (isTextLayerVisible) {
+        textLayerForeground = "transparent";
+    }
+    document.documentElement.style.setProperty("--text-layer-foreground", textLayerForeground);
+    isTextLayerVisible = !isTextLayerVisible;
+};
+
+globalThis.loadDocument = function () {
+    userZoomed = false;
+    generation++;
+    const pdfPassword = channel.getPassword();
+    const loadingTask = getDocument({
+        url: "https://localhost/placeholder.pdf",
+        cMapUrl: "https://localhost/viewer/cmaps/",
+        cMapPacked: true,
+        password: pdfPassword,
+        iccUrl: "https://localhost/viewer/iccs/",
+        useWasm: true,
+        useSystemFonts: false,
+        standardFontDataUrl: "https://localhost/viewer/standard_fonts/",
+        wasmUrl: "https://localhost/viewer/wasm/"
+    });
+    loadingTask.onPassword = (_, error) => {
+        if (error === PasswordResponses.NEED_PASSWORD) {
+            channel.showPasswordPrompt();
+        } else if (error === PasswordResponses.INCORRECT_PASSWORD) {
+            channel.invalidPassword();
+        }
+    };
+    loadingTask.promise.then(function (newDoc) {
+        channel.onLoaded();
+        pdfDoc = newDoc;
+        channel.setNumPages(pdfDoc.numPages);
+        pdfDoc.getMetadata().then(function (data) {
+            channel.setDocumentProperties(JSON.stringify(data.info));
+        }).catch(function (error) {
+            console.log("getMetadata error: " + error);
+        });
+        pdfDoc.getOutline().then(function (outline) {
+            channel.setHasDocumentOutline(outline && outline.length > 0);
+        }).catch(function (error) {
+            console.log("getOutline error: " + error);
+        });
+        orientationDegrees = channel.getDocumentOrientationDegrees();
+        pdfDoc.getPage(1).then(function (firstPage) {
+            const totalRotation = (orientationDegrees + firstPage.rotate) % 360;
+            const viewport = firstPage.getViewport({ scale: 1, rotation: totalRotation });
+            placeholderBase = { width: viewport.width, height: viewport.height };
+            const existingZoom = channel.getZoomRatio();
+            zoomRatio = existingZoom > 0 ? existingZoom : fitWidthZoom(viewport.width);
+            channel.setZoomRatio(zoomRatio);
+            buildPages();
+            entries[0].page = firstPage;
+            currentPage = Math.min(Math.max(channel.getPage(), 1), pdfDoc.numPages);
+            globalThis.scrollToPage(currentPage);
+            queueVisiblePages();
+        }).catch(function (error) {
+            console.log("getPage(1) error: " + error);
+        });
+    }, function (reason) {
+        console.error(reason.name + ": " + reason.message);
+        channel.onLoadError();
+    });
+};
+
+globalThis.onresize = () => {
+    if (pdfDoc !== null && entries.length > 0 && !userZoomed) {
+        const anchor = captureAnchor(globalThis.innerHeight / 2);
+        zoomRatio = fitWidthZoom(placeholderBase.width);
+        channel.setZoomRatio(zoomRatio);
+        generation++;
+        layoutPages();
+        restoreAnchor(anchor, globalThis.innerHeight / 2);
+        queueVisiblePages();
+    }
+};

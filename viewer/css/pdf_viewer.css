@@ -1,0 +1,59 @@
+html,
+body {
+    height: 100%;
+}
+
+body {
+    padding: 0;
+    margin: 0;
+    background-color: #c0c0c0;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+#pages {
+    --scale-factor: 1;
+    --user-unit: 1;
+    --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+    --scale-round-x: 1px;
+    --scale-round-y: 1px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: max-content;
+    min-width: 100%;
+    box-sizing: border-box;
+}
+
+.page {
+    position: relative;
+    flex: none;
+    background-color: #ffffff;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+    --user-unit: 1;
+    --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+    --scale-round-x: 1px;
+    --scale-round-y: 1px;
+}
+
+.page canvas {
+    display: block;
+}
+
+.page .textLayer {
+    position: absolute;
+    inset: 0;
+}
+
+[data-main-rotation="90"] {
+    transform: rotate(90deg);
+}
+
+[data-main-rotation="180"] {
+    transform: rotate(180deg);
+}
+
+[data-main-rotation="270"] {
+    transform: rotate(270deg);
+}
