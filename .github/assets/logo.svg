@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="PDF Viewer logo">
   <title>PDF Viewer</title>
   <rect width="512" height="512" fill="#FFFFFF"/>
-  <g transform="translate(56 56) scale(0.78)">
+  <g transform="translate(82 82) scale(0.68)">
   <path fill="#E30613" d="M114 56h222l90 90v282a28 28 0 0 1-28 28H114a28 28 0 0 1-28-28V84a28 28 0 0 1 28-28Z"/>
   <path fill="#FFA49E" d="M336 56v62a28 28 0 0 0 28 28h62Z"/>
   <g fill="#FFFFFF">
