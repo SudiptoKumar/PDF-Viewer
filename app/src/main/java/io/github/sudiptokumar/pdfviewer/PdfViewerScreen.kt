@@ -29,7 +29,13 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -100,10 +106,14 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -745,6 +755,19 @@ fun PdfViewerScreen(
                 .padding(bottom = 24.dp)
         ) {
             PageIndicator(page = page, numPages = numPages)
+        }
+
+        if (hasPages && numPages > 10 && !singlePageMode && !presentMode &&
+            documentLoaded && !showSearch
+        ) {
+            FastScrollThumb(
+                page = page,
+                numPages = numPages,
+                onPageSelected = { selected ->
+                    jumpToPage(viewModel, webView, selected)
+                },
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         AnimatedVisibility(
@@ -1617,6 +1640,125 @@ private fun JumpToPageDialog(
             }
         }
     )
+}
+
+
+@Composable
+private fun FastScrollThumb(
+    page: Int,
+    numPages: Int,
+    onPageSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragPage by remember { mutableIntStateOf(page) }
+    val currentPage by rememberUpdatedState(page)
+    val shownPage = if (dragging) dragPage else page
+    BoxWithConstraints(modifier = modifier) {
+        val density = LocalDensity.current
+        val trackHeightPx = with(density) { (maxHeight - 160.dp).toPx() }
+            .coerceAtLeast(1f)
+        val topPadPx = with(density) { 80.dp.toPx() }
+        val fraction = if (numPages > 1) {
+            (shownPage - 1).toFloat() / (numPages - 1).toFloat()
+        } else {
+            0f
+        }
+        val thumbY = topPadPx + fraction * trackHeightPx
+        if (dragging) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset {
+                        IntOffset(
+                            x = with(density) { (-56).dp.roundToPx() },
+                            y = (thumbY - with(density) { 18.dp.toPx() }).roundToInt()
+                        )
+                    }
+                    .background(
+                        color = Color.White,
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "$shownPage / $numPages",
+                    color = Color.Black,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset {
+                    IntOffset(
+                        x = 0,
+                        y = (thumbY - with(density) { 28.dp.toPx() }).roundToInt()
+                    )
+                }
+                .width(40.dp)
+                .height(56.dp)
+                .pointerInput(numPages) {
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            dragging = true
+                            dragPage = currentPage
+                        },
+                        onDragEnd = { dragging = false },
+                        onDragCancel = { dragging = false }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        val currentFraction = if (numPages > 1) {
+                            (dragPage - 1).toFloat() / (numPages - 1).toFloat()
+                        } else {
+                            0f
+                        }
+                        val newFraction = (currentFraction +
+                            dragAmount / trackHeightPx).coerceIn(0f, 1f)
+                        val target = 1 + (newFraction * (numPages - 1)).roundToInt()
+                        if (target != dragPage) {
+                            dragPage = target
+                            onPageSelected(target)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Surface(
+                shape = RoundedCornerShape(
+                    topStart = 20.dp,
+                    bottomStart = 20.dp,
+                    topEnd = 0.dp,
+                    bottomEnd = 0.dp
+                ),
+                color = Color.White.copy(alpha = if (dragging) 1f else 0.85f),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .width(28.dp)
+                    .height(48.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Icon(
+                        Icons.Default.KeyboardArrowUp,
+                        contentDescription = null,
+                        tint = Color.DarkGray,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Color.DarkGray,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

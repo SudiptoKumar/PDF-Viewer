@@ -693,14 +693,163 @@ globalThis.copyAllText = function () {
 };
 let touchStartX = 0;
 let touchStartY = 0;
-let touchStartTime = 0;
+let touchLastX = 0;
+let touchPrevX = 0;
+let touchPrevTime = 0;
 let swipeDragging = false;
 let swipeAnimating = false;
+let swipeNeighbor = null;
+let swipeNeighborPage = 0;
+const SWIPE_GAP = 24;
+
+function clearSwipeStyles(entry) {
+    if (!entry) {
+        return;
+    }
+    entry.div.style.transition = "";
+    entry.div.style.transform = "";
+    entry.div.style.opacity = "";
+    entry.div.style.willChange = "";
+    entry.div.style.position = "";
+    entry.div.style.top = "";
+    entry.div.style.left = "";
+    entry.div.style.zIndex = "";
+    entry.textDiv.style.visibility = "";
+}
+
+// Gallery-style pager: current page and neighbour page sit side by side
+// with a gap and move together under the finger, no fade, no stretch.
+function positionSwipe(dx) {
+    const entry = entries[currentPage - 1];
+    if (!entry) {
+        return;
+    }
+    const direction = dx < 0 ? -1 : 1;
+    const targetPage = dx < 0 ? currentPage + 1 : currentPage - 1;
+    const neighbor = entries[targetPage - 1] || null;
+    if (neighbor !== swipeNeighbor) {
+        if (swipeNeighbor) {
+            clearSwipeStyles(swipeNeighbor);
+            swipeNeighbor.div.style.display = "none";
+        }
+        swipeNeighbor = neighbor;
+        swipeNeighborPage = neighbor ? targetPage : 0;
+        if (neighbor) {
+            renderEntry(neighbor);
+            neighbor.div.style.display = "";
+            neighbor.div.style.position = "absolute";
+            neighbor.div.style.zIndex = "1";
+            neighbor.textDiv.style.visibility = "hidden";
+            neighbor.div.style.willChange = "transform";
+        }
+    }
+    // Edge resistance when there is no page on that side.
+    const effectiveDx = neighbor ? dx : dx * 0.25;
+    entry.textDiv.style.visibility = "hidden";
+    entry.div.style.willChange = "transform";
+    entry.div.style.transition = "none";
+    entry.div.style.transform = "translateX(" + effectiveDx + "px)";
+    if (neighbor) {
+        const pageWidth = entry.div.offsetWidth;
+        const neighborWidth = neighbor.div.offsetWidth;
+        const centerLeft = entry.div.offsetLeft + (pageWidth - neighborWidth) / 2;
+        neighbor.div.style.top = (entry.div.offsetTop +
+            (entry.div.offsetHeight - neighbor.div.offsetHeight) / 2) + "px";
+        neighbor.div.style.left = centerLeft + "px";
+        neighbor.div.style.transition = "none";
+        neighbor.div.style.transform = "translateX(" +
+            (effectiveDx - direction *
+                ((pageWidth + neighborWidth) / 2 + SWIPE_GAP)) + "px)";
+    }
+}
+
+function endSwipe(dx, dy) {
+    const entry = entries[currentPage - 1];
+    const neighbor = swipeNeighbor;
+    const targetPage = swipeNeighborPage;
+    const velocity = (touchLastX - touchPrevX) /
+        Math.max(1, Date.now() - touchPrevTime);
+    const width = globalThis.innerWidth;
+    const shouldChange = neighbor && Math.abs(dy) < 120 &&
+        (Math.abs(dx) > width * 0.18 ||
+            (Math.abs(dx) > 40 && Math.abs(velocity) > 0.35 &&
+                Math.sign(velocity) === Math.sign(dx)));
+    swipeDragging = false;
+    if (!entry) {
+        swipeNeighbor = null;
+        swipeNeighborPage = 0;
+        return;
+    }
+    swipeAnimating = true;
+    const direction = neighbor
+        ? (targetPage > currentPage ? -1 : 1)
+        : (dx < 0 ? -1 : 1);
+    const pageWidth = entry.div.offsetWidth;
+    const travel = neighbor
+        ? (pageWidth + neighbor.div.offsetWidth) / 2 + SWIPE_GAP
+        : pageWidth + SWIPE_GAP;
+    const startPage = currentPage;
+    const startMode = viewMode;
+    const duration = shouldChange ? 280 : 240;
+    const easing = "cubic-bezier(0.22, 0.61, 0.36, 1)";
+    entry.div.style.transition = "transform " + duration + "ms " + easing;
+    entry.div.style.transform = shouldChange
+        ? "translateX(" + (direction * travel) + "px)"
+        : "translateX(0px)";
+    if (neighbor) {
+        neighbor.div.style.transition = "transform " + duration + "ms " + easing;
+        neighbor.div.style.transform = shouldChange
+            ? "translateX(0px)"
+            : "translateX(" + (-direction * travel) + "px)";
+    }
+    setTimeout(function () {
+        if (currentPage !== startPage || viewMode !== startMode) {
+            clearSwipeStyles(entry);
+            if (neighbor) {
+                clearSwipeStyles(neighbor);
+                applyViewMode();
+            }
+            swipeNeighbor = null;
+            swipeNeighborPage = 0;
+            swipeAnimating = false;
+            return;
+        }
+        if (shouldChange) {
+            clearSwipeStyles(entry);
+            clearSwipeStyles(neighbor);
+            globalThis.scrollToPage(targetPage);
+            channel.setCurrentPage(targetPage);
+        } else {
+            clearSwipeStyles(entry);
+            if (neighbor) {
+                clearSwipeStyles(neighbor);
+                neighbor.div.style.display = "none";
+            }
+        }
+        swipeNeighbor = null;
+        swipeNeighborPage = 0;
+        swipeAnimating = false;
+    }, duration + 20);
+}
+
 globalThis.addEventListener("touchstart", function (event) {
+    if (event.touches.length > 1 && swipeDragging) {
+        const entry = entries[currentPage - 1];
+        clearSwipeStyles(entry);
+        if (swipeNeighbor) {
+            clearSwipeStyles(swipeNeighbor);
+            swipeNeighbor.div.style.display = "none";
+            swipeNeighbor = null;
+            swipeNeighborPage = 0;
+        }
+        swipeDragging = false;
+    }
     if (event.touches.length === 1) {
         touchStartX = event.touches[0].clientX;
         touchStartY = event.touches[0].clientY;
-        touchStartTime = Date.now();
+        touchLastX = touchStartX;
+        touchPrevX = touchStartX;
+        touchPrevTime = Date.now();
         swipeDragging = false;
     }
 }, { passive: true });
@@ -711,19 +860,15 @@ globalThis.addEventListener("touchmove", function (event) {
     }
     const dx = event.touches[0].clientX - touchStartX;
     const dy = event.touches[0].clientY - touchStartY;
+    if (Date.now() - touchPrevTime > 80) {
+        touchPrevX = touchLastX;
+        touchPrevTime = Date.now();
+    }
+    touchLastX = event.touches[0].clientX;
     if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
-        // Follow the finger instead of letting the WebView pan/scratch.
         event.preventDefault();
         swipeDragging = true;
-        const entry = entries[currentPage - 1];
-        if (entry) {
-            entry.textDiv.style.visibility = "hidden";
-            entry.div.style.willChange = "transform, opacity";
-            entry.div.style.transition = "none";
-            entry.div.style.transform = "translateX(" + (dx * 0.85) + "px)";
-            entry.div.style.opacity =
-                String(Math.max(0.35, 1 - Math.abs(dx) / globalThis.innerWidth));
-        }
+        positionSwipe(dx);
     }
 }, { passive: false });
 globalThis.addEventListener("touchend", function (event) {
@@ -732,8 +877,11 @@ globalThis.addEventListener("touchend", function (event) {
     }
     const dx = event.changedTouches[0].clientX - touchStartX;
     const dy = event.changedTouches[0].clientY - touchStartY;
-    const entry = entries[currentPage - 1];
-    if (viewMode === "present" && Math.abs(dx) < 20 && Math.abs(dy) < 20) {
+    if (viewMode === "present" && Math.abs(dx) < 20 && Math.abs(dy) < 20 &&
+        !swipeAnimating) {
+        if (swipeDragging) {
+            endSwipe(0, 0);
+        }
         const now = Date.now();
         if (now - lastTapTime < 350) {
             lastTapTime = 0;
@@ -742,86 +890,13 @@ globalThis.addEventListener("touchend", function (event) {
         }
         lastTapTime = now;
     }
-    const target = dx < 0 ? currentPage + 1 : currentPage - 1;
-    const validSwipe = Math.abs(dx) > 60 && Math.abs(dy) < 80 &&
-        Date.now() - touchStartTime < 800 &&
-        target >= 1 && target <= pdfDoc.numPages;
-    if (!validSwipe) {
-        if (swipeDragging && entry) {
-            entry.textDiv.style.visibility = "";
-            entry.div.style.transition = "transform 180ms ease-out, opacity 180ms ease-out";
-            entry.div.style.transform = "translateX(0px)";
-            entry.div.style.opacity = "1";
-        }
-        swipeDragging = false;
-        return;
-    }
-    swipeDragging = false;
-    swipeAnimating = true;
-    const direction = dx < 0 ? -1 : 1;
-    const finish = function () {
-        globalThis.scrollToPage(target);
-        channel.setCurrentPage(target);
-        const next = entries[target - 1];
-        if (next) {
-            next.textDiv.style.visibility = "hidden";
-            next.div.style.willChange = "transform, opacity";
-            next.div.style.transition = "none";
-            next.div.style.transform = "translateX(" + (-direction * 70) + "px)";
-            next.div.style.opacity = "0.3";
-            requestAnimationFrame(function () {
-                next.div.style.transition =
-                    "transform 220ms ease-out, opacity 220ms ease-out";
-                next.div.style.transform = "translateX(0px)";
-                next.div.style.opacity = "1";
-                setTimeout(function () {
-                    swipeAnimating = false;
-                    next.textDiv.style.visibility = "";
-                    next.div.style.willChange = "";
-                }, 230);
-            });
-        } else {
-            swipeAnimating = false;
-        }
-        if (entry) {
-            entry.div.style.transition = "none";
-            entry.div.style.transform = "";
-            entry.div.style.opacity = "";
-            entry.div.style.willChange = "";
-            entry.textDiv.style.visibility = "";
-        }
-    };
-    if (entry) {
-        entry.div.style.transition = "transform 160ms ease-in, opacity 160ms ease-in";
-        entry.div.style.transform =
-            "translateX(" + (direction * globalThis.innerWidth * 0.55) + "px)";
-        entry.div.style.opacity = "0.15";
-        setTimeout(finish, 165);
-    } else {
-        finish();
+    if (swipeDragging) {
+        endSwipe(dx, dy);
     }
 }, { passive: true });
-globalThis.addEventListener("touchend", function (event) {
-    if (viewMode === "continuous" || !pdfDoc || event.changedTouches.length !== 1) {
-        return;
-    }
-    const dx = event.changedTouches[0].clientX - touchStartX;
-    const dy = event.changedTouches[0].clientY - touchStartY;
-    if (viewMode === "present" && Math.abs(dx) < 20 && Math.abs(dy) < 20) {
-        const now = Date.now();
-        if (now - lastTapTime < 350) {
-            lastTapTime = 0;
-            channel.exitPresentMode();
-            return;
-        }
-        lastTapTime = now;
-    }
-    if (Math.abs(dx) > 70 && Math.abs(dy) < 60 && Date.now() - touchStartTime < 600) {
-        const target = dx < 0 ? currentPage + 1 : currentPage - 1;
-        if (target >= 1 && target <= pdfDoc.numPages) {
-            globalThis.scrollToPage(target);
-            channel.setCurrentPage(target);
-        }
+globalThis.addEventListener("touchcancel", function () {
+    if (swipeDragging) {
+        endSwipe(0, 0);
     }
 }, { passive: true });
 

@@ -13,6 +13,7 @@ body {
 }
 
 #pages {
+    position: relative;
     --scale-factor: 1;
     --user-unit: 1;
     --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
